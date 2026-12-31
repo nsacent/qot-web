@@ -70,6 +70,13 @@ type AdminUserSummary = {
     avatar_url?: string | null;
 };
 
+type AdminUserTotals = {
+    total: number;
+    verified: number;
+    banned: number;
+    staff: number;
+};
+
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null;
 }
@@ -83,6 +90,23 @@ function getArray(data: unknown): AdminUserSummary[] {
     if (Array.isArray(data.users)) return data.users;
 
     return [];
+}
+
+function getTotals(data: unknown): AdminUserTotals | null {
+    if (!isRecord(data) || !isRecord(data.summary)) return null;
+
+    const { total, verified, banned, staff } = data.summary;
+    if (
+        typeof total !== "number" ||
+        typeof verified !== "number" ||
+        typeof banned !== "number" ||
+        typeof staff !== "number" ||
+        ![total, verified, banned, staff].every((count) => Number.isInteger(count) && count >= 0)
+    ) {
+        return null;
+    }
+
+    return { total, verified, banned, staff };
 }
 
 function getUserName(user: AdminUserSummary) {
@@ -126,6 +150,7 @@ export default function AdminUsersClient() {
     const [modalError, setModalError] = useState("");
     const [page, setPage] = useState(1);
     const [totalCount, setTotalCount] = useState(0);
+    const [totals, setTotals] = useState<AdminUserTotals | null>(null);
 
     function currentFilters(): UserFilters {
         return { search, role, isBanned, isVerified };
@@ -150,11 +175,13 @@ export default function AdminUsersClient() {
         try {
             const data = await apiGet<unknown>(buildEndpoint(pageNumber, values));
             const rows = getArray(data);
+            const summary = getTotals(data);
             setUsers(rows);
+            setTotals(summary);
             setTotalCount(
-                isRecord(data) && Number.isFinite(Number(data.count))
+                summary?.total ?? (isRecord(data) && Number.isFinite(Number(data.count))
                     ? Number(data.count)
-                    : rows.length
+                    : rows.length)
             );
             setPage(pageNumber);
         } catch (error: unknown) {
@@ -223,12 +250,6 @@ export default function AdminUsersClient() {
         window.scrollTo({ top: 0, behavior: "smooth" });
     }
 
-    const verifiedCount = users.filter((user) => user?.is_verified).length;
-    const bannedCount = users.filter((user) => user?.is_banned).length;
-    const staffCount = users.filter((user) =>
-        ["admin", "moderator"].includes(String(user?.role || "").toLowerCase())
-    ).length;
-
     const modalFields: AdminModalField[] =
         modal?.type === "ban"
             ? [
@@ -255,9 +276,9 @@ export default function AdminUsersClient() {
             {!loading && !error && (
                 <div className="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                     <AdminStatCard label="Total users" value={totalCount.toLocaleString()} detail="Matching current filters" icon={faUsers} tone="blue" />
-                    <AdminStatCard label="Verified" value={verifiedCount.toLocaleString()} detail="Trusted accounts" icon={faUserCheck} tone="green" />
-                    <AdminStatCard label="Banned" value={bannedCount.toLocaleString()} detail="Access restricted" icon={faBan} tone="red" />
-                    <AdminStatCard label="Staff" value={staffCount.toLocaleString()} detail="Admins and moderators" icon={faShieldHalved} tone="violet" />
+                    <AdminStatCard label="Verified" value={totals?.verified.toLocaleString() ?? "—"} detail={totals ? "Trusted accounts" : "Total unavailable"} icon={faUserCheck} tone="green" />
+                    <AdminStatCard label="Banned" value={totals?.banned.toLocaleString() ?? "—"} detail={totals ? "Access restricted" : "Total unavailable"} icon={faBan} tone="red" />
+                    <AdminStatCard label="Staff" value={totals?.staff.toLocaleString() ?? "—"} detail={totals ? "Admins and moderators" : "Total unavailable"} icon={faShieldHalved} tone="violet" />
                 </div>
             )}
 
