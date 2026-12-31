@@ -155,7 +155,7 @@ async function getListingForRequest(id: string) {
 
     if (accessToken) {
         const authenticatedResult = await backendJson(
-            `/listings/${encodeURIComponent(id)}/`,
+            `/listings/${encodeURIComponent(id)}/?track_view=0`,
             {},
             accessToken
         ).catch(() => null);
@@ -165,7 +165,7 @@ async function getListingForRequest(id: string) {
         }
     }
 
-    return apiGet(`/listings/${encodeURIComponent(id)}/`).catch(() => null);
+    return apiGet(`/listings/${encodeURIComponent(id)}/?track_view=0`).catch(() => null);
 }
 
 function getListingFromPayload(payload: any) {
@@ -200,7 +200,7 @@ function getConditionSchemaUrl(condition: any) {
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
     const { id } = await params;
     const canonicalUrl = `${SITE_URL}/ads/${encodeURIComponent(id)}`;
-    const listingPayload = await apiGet(`/listings/${encodeURIComponent(id)}/`).catch(
+    const listingPayload = await apiGet(`/listings/${encodeURIComponent(id)}/?track_view=0`).catch(
         () => null
     );
     const listing = getListingFromPayload(listingPayload);

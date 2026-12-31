@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { type ComponentProps, useEffect, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { getUserDisplayName } from "@/lib/auth";
 import { getCurrentUser, updateCurrentUser } from "@/lib/sessionClient";
@@ -19,6 +19,8 @@ import UserAvatar from "@/components/account/UserAvatar";
 import { QotInlineLoader } from "@/components/common/QotLoader";
 
 const defaultPreferences = {
+    new_ads: true,
+    ad_activity: true,
     verification: true,
     messages: true,
     listing_approvals: true,
@@ -34,6 +36,20 @@ const defaultPreferences = {
 type NotificationPreferences = typeof defaultPreferences;
 
 const preferenceItems = [
+    {
+        key: "new_ads",
+        title: "New Ads",
+        description: "Know when a new ad is published on QOT.",
+        icon: faBullhorn,
+        iconTone: "bg-orange-100 text-orange-600",
+    },
+    {
+        key: "ad_activity",
+        title: "Activity on My Ads",
+        description: "Know when people view, share, or use your ad’s contact options.",
+        icon: faBell,
+        iconTone: "bg-blue-100 text-blue-600",
+    },
     {
         key: "verification",
         title: "Verification OTP",
@@ -125,7 +141,7 @@ function normalizePreferences(value: unknown): NotificationPreferences {
 
 export default function NotificationPreferencesClient() {
     const [mounted, setMounted] = useState(false);
-    const [user, setUser] = useState<any>(null);
+    const [user, setUser] = useState<ComponentProps<typeof UserAvatar>["user"]>(null);
     const [preferences, setPreferences] = useState<NotificationPreferences>({
         ...defaultPreferences,
     });

@@ -32,6 +32,18 @@ export function getNotificationVisual(notification: NotificationLike | null | un
                 tone: "bg-orange-50 text-orange-600 ring-orange-100",
                 label: "Offer",
             };
+        case "listing_published":
+            return {
+                icon: faTag,
+                tone: "bg-orange-50 text-orange-600 ring-orange-100",
+                label: "New ad",
+            };
+        case "listing_engagement":
+            return {
+                icon: faHeart,
+                tone: "bg-blue-50 text-blue-600 ring-blue-100",
+                label: "Ad activity",
+            };
         case "listing_approved":
             return {
                 icon: faCircleCheck,

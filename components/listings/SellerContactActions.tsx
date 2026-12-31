@@ -20,6 +20,7 @@ type SellerContactActionsProps = {
 };
 
 type SellerContactListing = {
+    id?: number | string;
     seller?: {
         phone?: string;
         phone_number?: string;
@@ -146,6 +147,26 @@ export default function SellerContactActions({
         setCopiedPhone("");
     }
 
+    async function trackContact(kind: "call" | "whatsapp" | "phone") {
+        if (!listing.id) return;
+        try {
+            await fetch(`/api/proxy/listings/${listing.id}/engagement/`, {
+                method: "POST",
+                credentials: "include",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ kind }),
+                keepalive: true,
+            });
+        } catch {
+            // Contacting the seller must not depend on activity tracking.
+        }
+    }
+
+    function showContact() {
+        setOpen(true);
+        if (contacts.length > 0) void trackContact("phone");
+    }
+
     async function copyPhone(phone: string) {
         if (!phone) return;
 
@@ -168,7 +189,7 @@ export default function SellerContactActions({
 
     return (
         <>
-            <button type="button" onClick={() => setOpen(true)} className={buttonClass}>
+            <button type="button" onClick={showContact} className={buttonClass}>
                 <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white text-green-600 ring-1 ring-green-100">
                     <FontAwesomeIcon icon={faPhone} className="h-3.5 w-3.5" />
                 </span>
@@ -243,6 +264,7 @@ export default function SellerContactActions({
                                                         <div className="mt-4 grid grid-cols-3 gap-2">
                                                             <a
                                                                 href={`tel:${cleanedPhone}`}
+                                                                onClick={() => { void trackContact("call"); }}
                                                                 className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-green-600 px-2 text-[11px] font-black text-white hover:bg-green-700"
                                                             >
                                                                 <FontAwesomeIcon icon={faPhone} className="h-3.5 w-3.5" />
@@ -250,6 +272,7 @@ export default function SellerContactActions({
                                                             </a>
                                                             <a
                                                                 href={`https://wa.me/${whatsappPhone}`}
+                                                                onClick={() => { void trackContact("whatsapp"); }}
                                                                 target="_blank"
                                                                 rel="noreferrer"
                                                                 className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-slate-950 px-2 text-[11px] font-black text-white hover:bg-slate-800"

@@ -84,7 +84,7 @@ export default function RecentlyViewedClient() {
             const enriched = await Promise.all(
                 history.map(async (item: any) => {
                     try {
-                        const response = await fetch(`/api/proxy/listings/${item.id}/`, {
+                        const response = await fetch(`/api/proxy/listings/${item.id}/?track_view=0`, {
                             credentials: "include",
                             cache: "no-store",
                         });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 const STORAGE_KEY = "qot_recently_viewed";
 const MAX_ITEMS = 12;
@@ -48,6 +48,32 @@ function getItem(listing: any) {
 export default function RecentlyViewedTracker({
     listing,
 }: RecentlyViewedTrackerProps) {
+    const listingId = listing?.id ? String(listing.id) : "";
+    const trackedListingId = useRef("");
+
+    useEffect(() => {
+        if (!listingId) return;
+
+        function recordVisibleView() {
+            if (document.visibilityState !== "visible" || trackedListingId.current === listingId) return;
+            trackedListingId.current = listingId;
+
+            void fetch(`/api/proxy/listings/${encodeURIComponent(listingId)}/engagement/`, {
+                method: "POST",
+                credentials: "include",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ kind: "view" }),
+                keepalive: true,
+            }).catch(() => {
+                // Viewing an ad must not depend on activity tracking.
+            });
+        }
+
+        recordVisibleView();
+        document.addEventListener("visibilitychange", recordVisibleView);
+        return () => document.removeEventListener("visibilitychange", recordVisibleView);
+    }, [listingId]);
+
     useEffect(() => {
         if (!listing?.id) {
             return;
