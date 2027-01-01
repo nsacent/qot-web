@@ -12,7 +12,6 @@ import {
     faPhone,
     faRotateLeft,
     faShieldHalved,
-    faUserCheck,
     faUsers,
 } from "@fortawesome/free-solid-svg-icons";
 import { apiGet, apiPost } from "@/lib/apiClient";
@@ -37,14 +36,16 @@ type UserFilters = {
     search: string;
     role: string;
     isBanned: string;
-    isVerified: string;
+    emailVerified: string;
+    phoneVerified: string;
 };
 
 const DEFAULT_FILTERS: UserFilters = {
     search: "",
     role: "",
     isBanned: "",
-    isVerified: "",
+    emailVerified: "",
+    phoneVerified: "",
 };
 
 type UserModal =
@@ -62,7 +63,8 @@ type AdminUserSummary = {
     full_name: string;
     role: "user" | "moderator" | "admin";
     is_active: boolean;
-    is_verified: boolean;
+    email_verified: boolean;
+    phone_verified: boolean;
     is_banned: boolean;
     banned_reason: string | null;
     is_staff: boolean;
@@ -72,7 +74,8 @@ type AdminUserSummary = {
 
 type AdminUserTotals = {
     total: number;
-    verified: number;
+    email_verified: number;
+    phone_verified: number;
     banned: number;
     staff: number;
 };
@@ -95,18 +98,19 @@ function getArray(data: unknown): AdminUserSummary[] {
 function getTotals(data: unknown): AdminUserTotals | null {
     if (!isRecord(data) || !isRecord(data.summary)) return null;
 
-    const { total, verified, banned, staff } = data.summary;
+    const { total, email_verified, phone_verified, banned, staff } = data.summary;
     if (
         typeof total !== "number" ||
-        typeof verified !== "number" ||
+        typeof email_verified !== "number" ||
+        typeof phone_verified !== "number" ||
         typeof banned !== "number" ||
         typeof staff !== "number" ||
-        ![total, verified, banned, staff].every((count) => Number.isInteger(count) && count >= 0)
+        ![total, email_verified, phone_verified, banned, staff].every((count) => Number.isInteger(count) && count >= 0)
     ) {
         return null;
     }
 
-    return { total, verified, banned, staff };
+    return { total, email_verified, phone_verified, banned, staff };
 }
 
 function getUserName(user: AdminUserSummary) {
@@ -136,12 +140,26 @@ function roleClass(role: string) {
     return "bg-slate-100 text-slate-700";
 }
 
+function ContactVerificationBadge({ channel, contact, verified }: {
+    channel: "Email" | "Phone";
+    contact: string | null;
+    verified: boolean;
+}) {
+    const status = !contact ? "not provided" : verified ? "verified" : "unverified";
+    const color = !contact
+        ? "bg-slate-100 text-slate-600"
+        : verified ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700";
+
+    return <span className={`rounded-full px-3 py-1 text-[9px] font-black uppercase tracking-wider ${color}`}>{channel} {status}</span>;
+}
+
 export default function AdminUsersClient() {
     const [users, setUsers] = useState<AdminUserSummary[]>([]);
     const [search, setSearch] = useState("");
     const [role, setRole] = useState("");
     const [isBanned, setIsBanned] = useState("");
-    const [isVerified, setIsVerified] = useState("");
+    const [emailVerified, setEmailVerified] = useState("");
+    const [phoneVerified, setPhoneVerified] = useState("");
     const [loading, setLoading] = useState(true);
     const [actionLoading, setActionLoading] = useState("");
     const [error, setError] = useState("");
@@ -153,7 +171,7 @@ export default function AdminUsersClient() {
     const [totals, setTotals] = useState<AdminUserTotals | null>(null);
 
     function currentFilters(): UserFilters {
-        return { search, role, isBanned, isVerified };
+        return { search, role, isBanned, emailVerified, phoneVerified };
     }
 
     function buildEndpoint(pageNumber: number, values: UserFilters) {
@@ -161,7 +179,8 @@ export default function AdminUsersClient() {
         if (values.search.trim()) params.set("search", values.search.trim());
         if (values.role) params.set("role", values.role);
         if (values.isBanned) params.set("is_banned", values.isBanned);
-        if (values.isVerified) params.set("is_verified", values.isVerified);
+        if (values.emailVerified) params.set("email_verified", values.emailVerified);
+        if (values.phoneVerified) params.set("phone_verified", values.phoneVerified);
         params.set("page", String(pageNumber));
         params.set("page_size", String(PAGE_SIZE));
 
@@ -241,7 +260,8 @@ export default function AdminUsersClient() {
         setSearch("");
         setRole("");
         setIsBanned("");
-        setIsVerified("");
+        setEmailVerified("");
+        setPhoneVerified("");
         void loadUsers(1, DEFAULT_FILTERS);
     }
 
@@ -274,9 +294,10 @@ export default function AdminUsersClient() {
             />
 
             {!loading && !error && (
-                <div className="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <div className="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
                     <AdminStatCard label="Total users" value={totalCount.toLocaleString()} detail="Matching current filters" icon={faUsers} tone="blue" />
-                    <AdminStatCard label="Verified" value={totals?.verified.toLocaleString() ?? "—"} detail={totals ? "Trusted accounts" : "Total unavailable"} icon={faUserCheck} tone="green" />
+                    <AdminStatCard label="Email verified" value={totals?.email_verified.toLocaleString() ?? "—"} detail={totals ? "Matching current filters" : "Total unavailable"} icon={faEnvelope} tone="green" />
+                    <AdminStatCard label="Phone verified" value={totals?.phone_verified.toLocaleString() ?? "—"} detail={totals ? "Matching current filters" : "Total unavailable"} icon={faPhone} tone="green" />
                     <AdminStatCard label="Banned" value={totals?.banned.toLocaleString() ?? "—"} detail={totals ? "Access restricted" : "Total unavailable"} icon={faBan} tone="red" />
                     <AdminStatCard label="Staff" value={totals?.staff.toLocaleString() ?? "—"} detail={totals ? "Admins and moderators" : "Total unavailable"} icon={faShieldHalved} tone="violet" />
                 </div>
@@ -289,7 +310,7 @@ export default function AdminUsersClient() {
                 }}
                 className="mb-6 rounded-[28px] bg-white p-5 shadow-sm ring-1 ring-slate-200/70"
             >
-                <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
+                <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-6">
                     <label className="relative md:col-span-2">
                         <span className="sr-only">Search users</span>
                         <FontAwesomeIcon icon={faMagnifyingGlass} className="absolute left-4 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
@@ -300,18 +321,23 @@ export default function AdminUsersClient() {
                             className="h-12 w-full rounded-2xl border border-slate-200 bg-slate-50 pl-10 pr-4 text-sm font-semibold outline-none focus:border-orange-400 focus:bg-white"
                         />
                     </label>
-                    <select value={role} onChange={(event) => setRole(event.target.value)} className="h-12 rounded-2xl border border-slate-200 bg-slate-50 px-4 text-sm font-bold outline-none focus:border-orange-400">
+                    <select aria-label="Account role" value={role} onChange={(event) => setRole(event.target.value)} className="h-12 rounded-2xl border border-slate-200 bg-slate-50 px-4 text-sm font-bold outline-none focus:border-orange-400">
                         <option value="">All roles</option>
                         <option value="user">Users</option>
                         <option value="moderator">Moderators</option>
                         <option value="admin">Administrators</option>
                     </select>
-                    <select value={isVerified} onChange={(event) => setIsVerified(event.target.value)} className="h-12 rounded-2xl border border-slate-200 bg-slate-50 px-4 text-sm font-bold outline-none focus:border-orange-400">
-                        <option value="">Any verification</option>
-                        <option value="true">Verified</option>
-                        <option value="false">Not verified</option>
+                    <select aria-label="Email verification" value={emailVerified} onChange={(event) => setEmailVerified(event.target.value)} className="h-12 rounded-2xl border border-slate-200 bg-slate-50 px-4 text-sm font-bold outline-none focus:border-orange-400">
+                        <option value="">Any email status</option>
+                        <option value="true">Email verified</option>
+                        <option value="false">Email not verified</option>
                     </select>
-                    <select value={isBanned} onChange={(event) => setIsBanned(event.target.value)} className="h-12 rounded-2xl border border-slate-200 bg-slate-50 px-4 text-sm font-bold outline-none focus:border-orange-400">
+                    <select aria-label="Phone verification" value={phoneVerified} onChange={(event) => setPhoneVerified(event.target.value)} className="h-12 rounded-2xl border border-slate-200 bg-slate-50 px-4 text-sm font-bold outline-none focus:border-orange-400">
+                        <option value="">Any phone status</option>
+                        <option value="true">Phone verified</option>
+                        <option value="false">Phone not verified</option>
+                    </select>
+                    <select aria-label="Access status" value={isBanned} onChange={(event) => setIsBanned(event.target.value)} className="h-12 rounded-2xl border border-slate-200 bg-slate-50 px-4 text-sm font-bold outline-none focus:border-orange-400">
                         <option value="">Any access status</option>
                         <option value="false">Active</option>
                         <option value="true">Banned</option>
@@ -341,7 +367,6 @@ export default function AdminUsersClient() {
                         {users.map((user) => {
                         const name = getUserName(user);
                         const banned = Boolean(user?.is_banned);
-                        const verified = Boolean(user?.is_verified);
                         const roleName = String(user?.role || "user");
 
                         return (
@@ -359,9 +384,8 @@ export default function AdminUsersClient() {
                                                 <span className={`rounded-full px-3 py-1 text-[9px] font-black uppercase tracking-wider ${roleClass(roleName)}`}>
                                                     {roleName}
                                                 </span>
-                                                <span className={`rounded-full px-3 py-1 text-[9px] font-black uppercase tracking-wider ${verified ? "bg-emerald-50 text-emerald-700" : "bg-orange-50 text-orange-700"}`}>
-                                                    {verified ? "Verified" : "Unverified"}
-                                                </span>
+                                                <ContactVerificationBadge channel="Email" contact={user.email} verified={user.email_verified} />
+                                                <ContactVerificationBadge channel="Phone" contact={user.phone} verified={user.phone_verified} />
                                                 <span className={`rounded-full px-3 py-1 text-[9px] font-black uppercase tracking-wider ${banned ? "bg-red-50 text-red-700" : "bg-blue-50 text-blue-700"}`}>
                                                     {banned ? "Banned" : "Active"}
                                                 </span>
