@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
@@ -87,6 +87,10 @@ type AdminUserDetail = {
     role: "user" | "moderator" | "admin";
     is_active: boolean;
     is_verified: boolean;
+    email_verified: boolean;
+    phone_verified: boolean;
+    email_verified_at: string | null;
+    phone_verified_at: string | null;
     is_banned: boolean;
     banned_reason: string | null;
     is_staff: boolean;
@@ -111,10 +115,18 @@ type EditForm = {
     email: string;
     role: AdminUserDetail["role"];
     is_active: boolean;
-    is_verified: boolean;
+    email_verified: boolean;
+    phone_verified: boolean;
 };
 
 type AccessModal = "ban" | "unban" | null;
+type ContactChannel = "email" | "phone";
+
+function normalizeContact(channel: ContactChannel, value: string | null) {
+    return channel === "email"
+        ? (value || "").trim().toLowerCase()
+        : toUgandanPhone(value || "");
+}
 
 function formatDate(value: string | null, includeTime = false) {
     if (!value) return "Never";
@@ -186,7 +198,8 @@ function formFromUser(user: AdminUserDetail): EditForm {
         email: user.email || "",
         role: user.role || "user",
         is_active: user.is_active,
-        is_verified: user.is_verified,
+        email_verified: Boolean(user.email && user.email_verified),
+        phone_verified: Boolean(user.phone && user.phone_verified),
     };
 }
 
@@ -201,6 +214,10 @@ export default function AdminUserDetailClient({ userId }: { userId: string }) {
     const [accessValues, setAccessValues] = useState<Record<string, string>>({});
     const [accessError, setAccessError] = useState("");
     const [accessLoading, setAccessLoading] = useState(false);
+    const verificationOverrides = useRef({
+        email: new Map<string, boolean>(),
+        phone: new Map<string, boolean>(),
+    });
 
     const loadUser = useCallback(async () => {
         setLoading(true);
@@ -212,6 +229,8 @@ export default function AdminUserDetailClient({ userId }: { userId: string }) {
             );
             setUser(data);
             setForm(formFromUser(data));
+            verificationOverrides.current.email.clear();
+            verificationOverrides.current.phone.clear();
         } catch (error: unknown) {
             setError(getErrorMessage(error));
         } finally {
@@ -225,6 +244,25 @@ export default function AdminUserDetailClient({ userId }: { userId: string }) {
         void loadUser();
     }, [loadUser]);
 
+    function updateContact(channel: ContactChannel, value: string) {
+        if (!form || !user) return;
+        const contact = normalizeContact(channel, value);
+        const verifiedField = `${channel}_verified` as const;
+        const verified = Boolean(contact) && (
+            verificationOverrides.current[channel].get(contact)
+            ?? (contact === normalizeContact(channel, user[channel]) && user[verifiedField])
+        );
+        setForm({ ...form, [channel]: value, [verifiedField]: verified });
+    }
+
+    function updateVerification(channel: ContactChannel, verified: boolean) {
+        if (!form) return;
+        const contact = normalizeContact(channel, form[channel]);
+        if (!contact) return;
+        verificationOverrides.current[channel].set(contact, verified);
+        setForm({ ...form, [`${channel}_verified`]: verified });
+    }
+
     async function saveUser(event: React.FormEvent<HTMLFormElement>) {
         event.preventDefault();
         if (!form || !user?.permissions.can_edit) return;
@@ -234,18 +272,29 @@ export default function AdminUserDetailClient({ userId }: { userId: string }) {
         setMessage("");
 
         try {
+            const { email_verified, phone_verified, ...accountForm } = form;
+            const phone = form.phone.trim() || null;
+            const email = form.email.trim() || null;
+            const emailChanged = (email || "").toLowerCase() !== (user.email || "").trim().toLowerCase();
+            const phoneChanged = normalizeContact("phone", phone) !== normalizeContact("phone", user.phone);
             const response = await apiPatch<{
                 message: string;
                 user: AdminUserDetail;
             }>(`/admin-panel/users/${userId}/`, {
-                ...form,
-                phone: form.phone.trim() || null,
-                email: form.email.trim() || null,
+                ...accountForm,
+                phone,
+                email,
                 full_name: form.full_name.trim(),
+                ...(emailChanged || email_verified !== Boolean(user.email && user.email_verified)
+                    ? { email_verified } : {}),
+                ...(phoneChanged || phone_verified !== Boolean(user.phone && user.phone_verified)
+                    ? { phone_verified } : {}),
             });
 
             setUser(response.user);
             setForm(formFromUser(response.user));
+            verificationOverrides.current.email.clear();
+            verificationOverrides.current.phone.clear();
             setMessage(response.message || "User account updated successfully.");
         } catch (error: unknown) {
             setError(getErrorMessage(error));
@@ -303,6 +352,10 @@ export default function AdminUserDetailClient({ userId }: { userId: string }) {
 
     const roleName = formatLabel(user.role);
     const accountHealthy = user.is_active && !user.is_banned;
+    const contactVerification = [
+        { label: "Email", value: user.email, verified: Boolean(user.email && user.email_verified) },
+        { label: "Phone", value: user.phone, verified: Boolean(user.phone && user.phone_verified) },
+    ];
     const accessFields: AdminModalField[] =
         accessModal === "ban"
             ? [
@@ -346,9 +399,11 @@ export default function AdminUserDetailClient({ userId }: { userId: string }) {
                                 <span className="rounded-full bg-white/10 px-3 py-1 text-[9px] font-black uppercase tracking-[0.16em] text-white">
                                     {roleName}
                                 </span>
-                                <span className={`rounded-full px-3 py-1 text-[9px] font-black uppercase tracking-[0.16em] ${user.is_verified ? "bg-emerald-400/15 text-emerald-300" : "bg-amber-400/15 text-amber-300"}`}>
-                                    {user.is_verified ? "Verified" : "Unverified"}
-                                </span>
+                                {contactVerification.map((contact) => (
+                                    <span key={contact.label} className={`rounded-full px-3 py-1 text-[9px] font-black uppercase tracking-[0.16em] ${contact.verified ? "bg-emerald-400/15 text-emerald-300" : contact.value ? "bg-amber-400/15 text-amber-300" : "bg-white/10 text-slate-300"}`}>
+                                        {contact.label} {contact.value ? contact.verified ? "verified" : "unverified" : "not provided"}
+                                    </span>
+                                ))}
                                 <span className={`rounded-full px-3 py-1 text-[9px] font-black uppercase tracking-[0.16em] ${accountHealthy ? "bg-blue-400/15 text-blue-300" : "bg-red-400/15 text-red-300"}`}>
                                     {user.is_banned ? "Banned" : user.is_active ? "Active" : "Deactivated"}
                                 </span>
@@ -391,7 +446,7 @@ export default function AdminUserDetailClient({ userId }: { userId: string }) {
             )}
 
             <div className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                <AdminStatCard label="Trust score" value={`${user.trust_score}/100`} detail={user.is_verified ? "Verified marketplace identity" : "Verification can improve trust"} icon={faChartLine} tone="orange" />
+                <AdminStatCard label="Trust score" value={`${user.trust_score}/100`} detail="Based on account activity and verification" icon={faChartLine} tone="orange" />
                 <AdminStatCard label="Ads" value={user.stats.listings.toLocaleString()} detail={`${user.listing_counts.active || 0} currently active`} icon={faStore} tone="blue" />
                 <AdminStatCard label="Paid activity" value={formatMoney(user.stats.paid_spend)} detail={`${user.stats.payments} payment records`} icon={faCreditCard} tone="green" />
                 <AdminStatCard label="Seller reviews" value={user.stats.average_rating ? Number(user.stats.average_rating).toFixed(1) : "—"} detail={`${user.stats.reviews} published reviews`} icon={faStar} tone="violet" />
@@ -403,7 +458,7 @@ export default function AdminUserDetailClient({ userId }: { userId: string }) {
                         <div>
                             <p className="text-[10px] font-black uppercase tracking-[0.18em] text-orange-600">Identity and permissions</p>
                             <h2 className="mt-2 text-2xl font-black tracking-tight text-slate-950">Edit account</h2>
-                            <p className="mt-1 text-sm font-medium text-slate-500">Update login details, role, verification, and account availability.</p>
+                            <p className="mt-1 text-sm font-medium text-slate-500">Update contact details, verification status, role, and account access.</p>
                         </div>
                         {!user.permissions.can_edit && (
                             <span className="rounded-full bg-amber-50 px-3 py-1.5 text-[10px] font-black uppercase tracking-wider text-amber-700">Read only</span>
@@ -423,7 +478,7 @@ export default function AdminUserDetailClient({ userId }: { userId: string }) {
                                     type="tel"
                                     inputMode="numeric"
                                     value={getUgandanNationalNumber(form.phone)}
-                                    onChange={(event) => setForm({ ...form, phone: toUgandanPhone(event.target.value) })}
+                                    onChange={(event) => updateContact("phone", toUgandanPhone(event.target.value))}
                                     disabled={!user.permissions.can_edit || saving}
                                     placeholder="700 000 001"
                                     pattern="[0-9]{9}"
@@ -434,7 +489,7 @@ export default function AdminUserDetailClient({ userId }: { userId: string }) {
                         </label>
                         <label>
                             <span className="mb-2 block text-xs font-black text-slate-700">Email address</span>
-                            <input type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} disabled={!user.permissions.can_edit || saving} placeholder="name@example.com" className="h-12 w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 text-sm font-semibold outline-none focus:border-orange-400 focus:bg-white disabled:cursor-not-allowed disabled:opacity-60" />
+                            <input type="email" value={form.email} onChange={(event) => updateContact("email", event.target.value)} disabled={!user.permissions.can_edit || saving} placeholder="name@example.com" className="h-12 w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 text-sm font-semibold outline-none focus:border-orange-400 focus:bg-white disabled:cursor-not-allowed disabled:opacity-60" />
                         </label>
                         <label className="sm:col-span-2">
                             <span className="mb-2 block text-xs font-black text-slate-700">Account role</span>
@@ -447,14 +502,28 @@ export default function AdminUserDetailClient({ userId }: { userId: string }) {
                         </label>
                     </div>
 
-                    <div className="mt-5 grid gap-3 sm:grid-cols-2">
-                        <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4">
-                            <input type="checkbox" checked={form.is_verified} onChange={(event) => setForm({ ...form, is_verified: event.target.checked })} disabled={!user.permissions.can_edit || saving} className="mt-0.5 h-4 w-4 accent-orange-500" />
-                            <span>
-                                <span className="block text-xs font-black text-slate-800">Verified account</span>
-                                <span className="mt-1 block text-[11px] font-medium leading-4 text-slate-500">Confirms this user has passed QOT identity verification.</span>
-                            </span>
-                        </label>
+                    <fieldset className="mt-5">
+                        <legend className="text-xs font-black text-slate-700">Contact verification</legend>
+                        <p className="mt-1 text-xs leading-5 text-slate-500">Verify email and phone separately after confirming ownership. Changing a contact clears its verification; you can verify the replacement before saving.</p>
+                        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                            <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                                <input type="checkbox" checked={form.email_verified} onChange={(event) => updateVerification("email", event.target.checked)} disabled={!user.permissions.can_edit || saving || !form.email.trim()} className="mt-0.5 h-4 w-4 accent-orange-500" />
+                                <span>
+                                    <span className="block text-xs font-black text-slate-800">Email verified</span>
+                                    <span className="mt-1 block text-[11px] font-medium leading-4 text-slate-500">{form.email.trim() ? "This user owns the email address above." : "Add an email address to verify it."}</span>
+                                </span>
+                            </label>
+                            <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                                <input type="checkbox" checked={form.phone_verified} onChange={(event) => updateVerification("phone", event.target.checked)} disabled={!user.permissions.can_edit || saving || !form.phone.trim()} className="mt-0.5 h-4 w-4 accent-orange-500" />
+                                <span>
+                                    <span className="block text-xs font-black text-slate-800">Phone verified</span>
+                                    <span className="mt-1 block text-[11px] font-medium leading-4 text-slate-500">{form.phone.trim() ? "This user owns the phone number above." : "Add a phone number to verify it."}</span>
+                                </span>
+                            </label>
+                        </div>
+                    </fieldset>
+
+                    <div className="mt-3">
                         <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4">
                             <input type="checkbox" checked={form.is_active} onChange={(event) => setForm({ ...form, is_active: event.target.checked })} disabled={!user.permissions.can_edit || user.permissions.is_self || saving} className="mt-0.5 h-4 w-4 accent-orange-500" />
                             <span>
@@ -479,8 +548,8 @@ export default function AdminUserDetailClient({ userId }: { userId: string }) {
                         <p className="text-[10px] font-black uppercase tracking-[0.18em] text-slate-400">Account record</p>
                         <h2 className="mt-2 text-xl font-black text-slate-950">Profile details</h2>
                         <div className="mt-5 grid gap-4 text-sm">
-                            <DetailRow icon={faPhone} label="Phone" value={user.phone || "Not provided"} />
-                            <DetailRow icon={faEnvelope} label="Email" value={user.email || "Not provided"} />
+                            <DetailRow icon={faPhone} label="Phone" value={user.phone || "Not provided"} verification={user.phone ? { verified: user.phone_verified, at: user.phone_verified_at } : undefined} />
+                            <DetailRow icon={faEnvelope} label="Email" value={user.email || "Not provided"} verification={user.email ? { verified: user.email_verified, at: user.email_verified_at } : undefined} />
                             <DetailRow icon={faIdBadge} label="Google sign-in" value={user.google_connected ? "Connected" : "Not connected"} />
                             <DetailRow icon={faCalendar} label="Last login" value={formatDate(user.last_login, true)} />
                             <DetailRow icon={faUser} label="Business" value={user.business_name || "Personal account"} />
@@ -582,7 +651,7 @@ export default function AdminUserDetailClient({ userId }: { userId: string }) {
     );
 }
 
-function DetailRow({ icon, label, value }: { icon: typeof faUser; label: string; value: string }) {
+function DetailRow({ icon, label, value, verification }: { icon: typeof faUser; label: string; value: string; verification?: { verified: boolean; at: string | null } }) {
     return (
         <div className="flex items-start gap-3">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-500">
@@ -591,6 +660,12 @@ function DetailRow({ icon, label, value }: { icon: typeof faUser; label: string;
             <div className="min-w-0">
                 <p className="text-[9px] font-black uppercase tracking-wider text-slate-400">{label}</p>
                 <p className="mt-1 break-words text-xs font-bold text-slate-800">{value}</p>
+                {verification && (
+                    <p className={`mt-1 text-[11px] font-semibold ${verification.verified ? "text-emerald-700" : "text-amber-700"}`}>
+                        {verification.verified ? "Verified" : "Not verified"}
+                        {verification.verified && verification.at ? ` · ${formatDate(verification.at, true)}` : ""}
+                    </p>
+                )}
             </div>
         </div>
     );
